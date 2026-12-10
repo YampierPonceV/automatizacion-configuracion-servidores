@@ -1,0 +1,4 @@
+---
+_postgresql_packages_by_family:
+  Debian: [acl, postgresql, python3-psycopg2]
+  RedHat: [acl, postgresql-server, python3-psycopg2]

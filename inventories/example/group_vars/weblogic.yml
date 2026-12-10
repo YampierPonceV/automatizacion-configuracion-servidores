@@ -1,0 +1,6 @@
+---
+# Rutas: JAR local al controlador, JAVA_HOME y dominio en el servidor destino.
+weblogic_installer_src: ""
+weblogic_installer_sha256: ""
+weblogic_java_home: ""
+weblogic_domain_home: ""

@@ -1,0 +1,117 @@
+---
+- name: Preparar el Oracle Home y el inventario privado de Oracle
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ weblogic_user }}"
+    group: "{{ weblogic_group }}"
+    mode: "0750"
+  loop:
+    - "{{ weblogic_oracle_home }}"
+    - "{{ weblogic_inventory_dir }}"
+
+- name: Buscar archivos en el Oracle Home antes de instalar
+  ansible.builtin.find:
+    paths: "{{ weblogic_oracle_home }}"
+    file_type: any
+    hidden: true
+  register: _weblogic_existing_home
+
+- name: Evitar instalar sobre un Oracle Home no vacío
+  ansible.builtin.assert:
+    that:
+      - _weblogic_existing_home.matched == 0
+      - _weblogic_existing_home.skipped_paths | length == 0
+    fail_msg: "El Oracle Home {{ weblogic_oracle_home }} no está vacío o no se puede leer. Revisa la instalación anterior."
+
+- name: Configurar el puntero al inventario dedicado de Oracle
+  ansible.builtin.template:
+    src: oraInst.loc.j2
+    dest: "{{ _weblogic_inventory_pointer }}"
+    owner: root
+    group: "{{ weblogic_group }}"
+    mode: "0640"
+
+- name: Crear un área temporal privada para el instalador
+  ansible.builtin.tempfile:
+    state: directory
+    path: "{{ weblogic_install_root }}"
+    prefix: .ansible-weblogic-
+  register: _weblogic_staging
+
+- name: Ejecutar el instalador oficial de WebLogic
+  block:
+    - name: Permitir al grupo del instalador leer los archivos temporales
+      ansible.builtin.file:
+        path: "{{ _weblogic_staging.path }}"
+        owner: root
+        group: "{{ weblogic_group }}"
+        mode: "0750"
+
+    - name: Transferir el instalador JAR de WebLogic
+      ansible.builtin.copy:
+        src: "{{ weblogic_installer_src }}"
+        dest: "{{ _weblogic_staging.path }}/installer.jar"
+        owner: root
+        group: "{{ weblogic_group }}"
+        mode: "0640"
+
+    - name: Calcular el SHA-256 del JAR transferido
+      ansible.builtin.stat:
+        path: "{{ _weblogic_staging.path }}/installer.jar"
+        checksum_algorithm: sha256
+      register: _weblogic_jar
+
+    - name: Rechazar el JAR si no coincide el SHA-256
+      ansible.builtin.assert:
+        that:
+          - _weblogic_jar.stat.checksum == weblogic_installer_sha256 | lower
+        fail_msg: El JAR de WebLogic no coincide con el SHA-256 configurado.
+
+    - name: Generar el archivo de respuestas del instalador de Oracle
+      ansible.builtin.template:
+        src: install.rsp.j2
+        dest: "{{ _weblogic_staging.path }}/install.rsp"
+        owner: root
+        group: "{{ weblogic_group }}"
+        mode: "0640"
+
+    - name: Instalar WebLogic Server en modo silencioso como usuario no root
+      become: true
+      become_user: "{{ weblogic_user }}"
+      ansible.builtin.command:
+        argv:
+          - "{{ weblogic_java_home }}/bin/java"
+          - -jar
+          - "{{ _weblogic_staging.path }}/installer.jar"
+          - -silent
+          - -responseFile
+          - "{{ _weblogic_staging.path }}/install.rsp"
+          - -invPtrLoc
+          - "{{ _weblogic_inventory_pointer }}"
+        chdir: "{{ weblogic_user_home }}"
+      changed_when: true
+
+    - name: Verificar los binarios de la instalación nueva
+      ansible.builtin.stat:
+        path: "{{ weblogic_oracle_home }}/wlserver/server/lib/weblogic.jar"
+        get_checksum: false
+      register: _weblogic_installed_jar
+
+    - name: Comprobar que la instalación dejó el binario esperado
+      ansible.builtin.assert:
+        that:
+          - _weblogic_installed_jar.stat.isreg | default(false)
+
+    - name: Registrar la finalización de la instalación
+      ansible.builtin.copy:
+        content: "Instalación completada por Ansible.\n"
+        dest: "{{ _weblogic_install_complete }}"
+        owner: root
+        group: root
+        mode: "0644"
+  always:
+    - name: Limpiar el área temporal de WebLogic
+      ansible.builtin.file:
+        path: "{{ _weblogic_staging.path }}"
+        state: absent

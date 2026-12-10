@@ -1,0 +1,65 @@
+---
+- name: Crear un área temporal privada en el directorio de instalación
+  ansible.builtin.tempfile:
+    state: directory
+    path: "{{ jboss_install_dir }}"
+    prefix: .ansible-jboss-
+  register: _jboss_staging
+
+- name: Validar y publicar la distribución de JBoss
+  block:
+    - name: Transferir el ZIP oficial de JBoss
+      ansible.builtin.copy:
+        src: "{{ jboss_archive_src }}"
+        dest: "{{ _jboss_staging.path }}/jboss.zip"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Calcular el SHA-256 del ZIP transferido
+      ansible.builtin.stat:
+        path: "{{ _jboss_staging.path }}/jboss.zip"
+        checksum_algorithm: sha256
+      register: _jboss_zip
+
+    - name: Rechazar el ZIP si no coincide el SHA-256
+      ansible.builtin.assert:
+        that:
+          - _jboss_zip.stat.checksum == jboss_archive_sha256 | lower
+        fail_msg: El ZIP de JBoss no coincide con el SHA-256 configurado.
+
+    - name: Extraer JBoss en el área temporal
+      ansible.builtin.unarchive:
+        src: "{{ _jboss_staging.path }}/jboss.zip"
+        dest: "{{ _jboss_staging.path }}"
+        remote_src: true
+        owner: root
+        group: root
+
+    - name: Verificar que el ZIP tenga la estructura esperada
+      ansible.builtin.stat:
+        path: "{{ _jboss_staging.path }}/{{ jboss_archive_root }}/{{ item }}"
+        get_checksum: false
+      loop:
+        - bin/standalone.sh
+        - standalone/configuration/standalone.xml
+      register: _jboss_staged_files
+
+    - name: Comprobar los archivos requeridos antes de publicar la distribución
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg | default(false)
+        fail_msg: "No se encontró {{ jboss_archive_root }}/{{ item.item }} en el ZIP oficial."
+      loop: "{{ _jboss_staged_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Mover la distribución completa a su directorio definitivo
+      ansible.builtin.command:
+        argv: [/usr/bin/mv, -T, "{{ _jboss_staging.path }}/{{ jboss_archive_root }}", "{{ _jboss_home }}"]
+        creates: "{{ _jboss_home }}"
+  always:
+    - name: Limpiar el área temporal de JBoss
+      ansible.builtin.file:
+        path: "{{ _jboss_staging.path }}"
+        state: absent

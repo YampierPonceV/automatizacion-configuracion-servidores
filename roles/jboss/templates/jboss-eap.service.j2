@@ -1,0 +1,23 @@
+[Unit]
+Description=Red Hat JBoss EAP (standalone)
+After=network.target
+
+[Service]
+Type=simple
+User={{ jboss_user }}
+Group={{ jboss_group }}
+WorkingDirectory={{ jboss_state_dir }}
+{% if jboss_java_home | length > 0 %}
+Environment="JAVA_HOME={{ jboss_java_home }}"
+{% endif %}
+ExecStart=/bin/bash "{{ _jboss_home }}/bin/standalone.sh" \
+    "-Djboss.server.base.dir={{ jboss_state_dir }}/standalone" \
+    "-Djboss.bind.address={{ jboss_bind_address }}" \
+    -Djboss.bind.address.management=127.0.0.1
+UMask=0027
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=120s
+
+[Install]
+WantedBy=multi-user.target

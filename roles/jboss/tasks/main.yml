@@ -1,0 +1,129 @@
+---
+- name: Validar el nombre del directorio de la distribución y el usuario de JBoss
+  ansible.builtin.assert:
+    that:
+      - jboss_archive_root is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+      - jboss_user != 'root'
+
+- name: Detectar si ya existe el directorio de la distribución
+  ansible.builtin.stat:
+    path: "{{ _jboss_home }}"
+    get_checksum: false
+  register: _jboss_distribution
+
+- name: Verificar los parámetros requeridos para una instalación nueva
+  ansible.builtin.assert:
+    that:
+      - jboss_archive_src is match('^/')
+      - jboss_archive_sha256 is match('^[0-9A-Fa-f]{64}$')
+    fail_msg: Define jboss_archive_src (ruta absoluta al ZIP en el controlador) y jboss_archive_sha256 (64 caracteres).
+  when: not _jboss_distribution.stat.exists
+
+- name: Instalar las dependencias de JBoss EAP
+  ansible.builtin.package:
+    name: "{{ ['unzip'] + jboss_java_packages }}"
+    state: present
+
+- name: Instalar y configurar JBoss EAP
+  when: not ansible_check_mode
+  block:
+    - name: Crear el directorio de instalaciones
+      ansible.builtin.file:
+        path: "{{ jboss_install_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Extraer la distribución en una instalación nueva
+      ansible.builtin.import_tasks: install.yml
+      when: not _jboss_distribution.stat.exists
+
+    - name: Verificar los archivos de la distribución instalada
+      ansible.builtin.stat:
+        path: "{{ _jboss_home }}/{{ item }}"
+        get_checksum: false
+      loop:
+        - bin/standalone.sh
+        - standalone/configuration/standalone.xml
+      register: _jboss_distribution_files
+
+    - name: Comprobar que la distribución de JBoss es utilizable
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg | default(false)
+        fail_msg: "Falta {{ _jboss_home }}/{{ item.item }}. Revisa la instalación existente."
+      loop: "{{ _jboss_distribution_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Crear el grupo de servicio de JBoss
+      ansible.builtin.group:
+        name: "{{ jboss_group }}"
+        system: true
+
+    - name: Crear el usuario de servicio de JBoss
+      ansible.builtin.user:
+        name: "{{ jboss_user }}"
+        group: "{{ jboss_group }}"
+        home: "{{ jboss_state_dir }}"
+        shell: /usr/sbin/nologin
+        system: true
+        create_home: false
+
+    - name: Crear los directorios de estado de JBoss
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ jboss_user }}"
+        group: "{{ jboss_group }}"
+        mode: "0750"
+      loop:
+        - "{{ jboss_state_dir }}"
+        - "{{ jboss_state_dir }}/standalone"
+        - "{{ jboss_state_dir }}/standalone/deployments"
+        - "{{ jboss_state_dir }}/standalone/lib"
+
+    - name: Detectar si ya se inicializó la configuración standalone
+      ansible.builtin.stat:
+        path: "{{ jboss_state_dir }}/standalone/configuration"
+        get_checksum: false
+      register: _jboss_configuration
+
+    - name: Copiar la configuración inicial sin reemplazar la configuración del servidor
+      ansible.builtin.copy:
+        src: "{{ _jboss_home }}/standalone/configuration/"
+        dest: "{{ jboss_state_dir }}/standalone/configuration/"
+        remote_src: true
+        owner: "{{ jboss_user }}"
+        group: "{{ jboss_group }}"
+        mode: preserve
+      when: not _jboss_configuration.stat.exists
+
+    - name: Comprobar el archivo principal de la instancia standalone
+      ansible.builtin.stat:
+        path: "{{ jboss_state_dir }}/standalone/configuration/standalone.xml"
+        get_checksum: false
+      register: _jboss_standalone
+
+    - name: No iniciar la instancia si falta standalone.xml
+      ansible.builtin.assert:
+        that:
+          - _jboss_standalone.stat.isreg | default(false)
+        fail_msg: "Revisa {{ jboss_state_dir }}/standalone/configuration/standalone.xml."
+
+    - name: Instalar la unidad systemd de JBoss
+      ansible.builtin.template:
+        src: jboss-eap.service.j2
+        dest: /etc/systemd/system/jboss-eap.service
+        owner: root
+        group: root
+        mode: "0644"
+      register: _jboss_unit
+
+    - name: Habilitar e iniciar JBoss EAP
+      ansible.builtin.systemd_service:
+        name: jboss-eap.service
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if _jboss_unit.changed else 'started' }}"

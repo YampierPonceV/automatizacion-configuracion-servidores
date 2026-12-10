@@ -1,0 +1,50 @@
+---
+- name: Comprobar la estructura del dominio WebLogic
+  ansible.builtin.stat:
+    path: "{{ weblogic_domain_home }}/{{ item }}"
+    get_checksum: false
+  loop:
+    - config/config.xml
+    - bin/startWebLogic.sh
+  register: _weblogic_domain_files
+
+- name: Confirmar que el dominio ya está configurado
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg | default(false)
+    fail_msg: "Falta {{ weblogic_domain_home }}/{{ item.item }}. Crea el dominio antes de configurar el servicio."
+  loop: "{{ _weblogic_domain_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Comprobar los permisos de la identidad de arranque sin leer su contenido
+  ansible.builtin.stat:
+    path: "{{ weblogic_domain_home }}/servers/AdminServer/security/boot.properties"
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: _weblogic_boot_identity
+
+- name: Verificar que AdminServer pueda arrancar sin solicitar credenciales
+  ansible.builtin.assert:
+    that:
+      - _weblogic_boot_identity.stat.isreg | default(false)
+      - _weblogic_boot_identity.stat.mode == '0600'
+      - _weblogic_boot_identity.stat.pw_name == weblogic_user
+    fail_msg: El boot.properties de AdminServer debe existir, pertenecer al usuario de WebLogic y tener permisos 0600.
+
+- name: Instalar la unidad systemd de WebLogic
+  ansible.builtin.template:
+    src: weblogic.service.j2
+    dest: /etc/systemd/system/weblogic.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: _weblogic_unit
+
+- name: Habilitar e iniciar el AdminServer de WebLogic
+  ansible.builtin.systemd_service:
+    name: weblogic.service
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if _weblogic_unit.changed else 'started' }}"

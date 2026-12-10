@@ -1,0 +1,14 @@
+---
+- name: Validar la configuración completa de Nginx
+  ansible.builtin.command:
+    argv: [/usr/sbin/nginx, -t]
+  changed_when: false
+  when: not ansible_check_mode
+  listen: Aplicar configuración de Nginx
+
+- name: Recargar Nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+  when: not ansible_check_mode
+  listen: Aplicar configuración de Nginx

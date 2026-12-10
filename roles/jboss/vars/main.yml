@@ -1,0 +1,5 @@
+---
+_jboss_java_packages_by_family:
+  Debian: [openjdk-17-jdk-headless]
+  RedHat: [java-17-openjdk-devel]
+_jboss_home: "{{ jboss_install_dir }}/{{ jboss_archive_root }}"

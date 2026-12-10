@@ -1,0 +1,10 @@
+# Administrado por Ansible.
+<VirtualHost *:80>
+    ServerName {{ apache_site_server_name }}
+    DocumentRoot /var/www/html/ansible-apache
+    <Directory /var/www/html/ansible-apache>
+        Options -Indexes
+        AllowOverride None
+        Require all granted
+    </Directory>
+</VirtualHost>

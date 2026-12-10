@@ -1,0 +1,3 @@
+---
+nginx_site_enabled: true
+nginx_site_server_name: nginx.example.invalid

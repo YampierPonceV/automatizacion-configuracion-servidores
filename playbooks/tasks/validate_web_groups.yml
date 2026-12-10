@@ -1,0 +1,6 @@
+---
+- name: Evitar instalar dos servidores HTTP que usarían el mismo puerto
+  ansible.builtin.assert:
+    that:
+      - not ('nginx' in group_names and 'apache' in group_names)
+    fail_msg: Coloca el host en nginx o en apache, no en ambos. Los paquetes usan el puerto 80.

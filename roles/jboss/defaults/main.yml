@@ -1,0 +1,11 @@
+---
+jboss_archive_src: ""
+jboss_archive_sha256: ""
+jboss_archive_root: jboss-eap-8.1
+jboss_install_dir: /opt/jboss
+jboss_state_dir: /var/lib/jboss-eap
+jboss_user: jboss
+jboss_group: jboss
+jboss_java_packages: "{{ _jboss_java_packages_by_family[ansible_facts['os_family']] }}"
+jboss_java_home: ""
+jboss_bind_address: 127.0.0.1

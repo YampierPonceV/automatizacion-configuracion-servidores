@@ -1,0 +1,90 @@
+---
+- name: Verificar las variables de WebLogic
+  ansible.builtin.assert:
+    that:
+      - weblogic_user != 'root'
+      - weblogic_java_home is match('^/')
+      - weblogic_domain_home | length == 0 or weblogic_domain_home is match('^/')
+    fail_msg: Define un JAVA_HOME absoluto para el JDK certificado en el destino y usa un usuario de servicio no root.
+
+- name: Comprobar que el JDK exista en el servidor destino
+  ansible.builtin.stat:
+    path: "{{ weblogic_java_home }}/bin/{{ item }}"
+    follow: true
+    get_checksum: false
+  loop: [java, javac]
+  register: _weblogic_jdk
+
+- name: Verificar los ejecutables del JDK
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg | default(false)
+      - item.stat.executable | default(false)
+    fail_msg: "No se puede ejecutar {{ weblogic_java_home }}/bin/{{ item.item }}. Instala primero un JDK certificado."
+  loop: "{{ _weblogic_jdk.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Detectar si la instalación de WebLogic ya se completó
+  ansible.builtin.stat:
+    path: "{{ _weblogic_install_complete }}"
+    get_checksum: false
+  register: _weblogic_marker
+
+- name: Verificar los parámetros requeridos para una instalación nueva
+  ansible.builtin.assert:
+    that:
+      - weblogic_installer_src is match('^/')
+      - weblogic_installer_sha256 is match('^[0-9A-Fa-f]{64}$')
+    fail_msg: Define weblogic_installer_src (ruta absoluta al JAR en el controlador) y weblogic_installer_sha256 (64 caracteres).
+  when: not _weblogic_marker.stat.exists
+
+- name: Instalar y configurar WebLogic
+  when: not ansible_check_mode
+  block:
+    - name: Instalar la utilidad ACL para ejecutar Ansible como el usuario de servicio
+      ansible.builtin.package:
+        name: acl
+        state: present
+
+    - name: Crear el grupo de servicio WebLogic
+      ansible.builtin.group:
+        name: "{{ weblogic_group }}"
+        system: true
+
+    - name: Crear el usuario de servicio WebLogic
+      ansible.builtin.user:
+        name: "{{ weblogic_user }}"
+        group: "{{ weblogic_group }}"
+        home: "{{ weblogic_user_home }}"
+        create_home: true
+        shell: /usr/sbin/nologin
+        system: true
+
+    - name: Preparar el directorio raíz de instalación de WebLogic
+      ansible.builtin.file:
+        path: "{{ weblogic_install_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Instalar WebLogic en el Oracle Home dedicado
+      ansible.builtin.import_tasks: install.yml
+      when: not _weblogic_marker.stat.exists
+
+    - name: Verificar que esté presente el JAR de WebLogic instalado
+      ansible.builtin.stat:
+        path: "{{ weblogic_oracle_home }}/wlserver/server/lib/weblogic.jar"
+        get_checksum: false
+      register: _weblogic_product
+
+    - name: Confirmar que el Oracle Home contiene WebLogic
+      ansible.builtin.assert:
+        that:
+          - _weblogic_product.stat.isreg | default(false)
+        fail_msg: "No se encuentra wlserver/server/lib/weblogic.jar en {{ weblogic_oracle_home }}."
+
+    - name: Administrar el servicio si se indicó un dominio existente
+      ansible.builtin.import_tasks: service.yml
+      when: weblogic_domain_home | length > 0

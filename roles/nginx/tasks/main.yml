@@ -1,0 +1,61 @@
+---
+- name: Validar el nombre del sitio Nginx
+  ansible.builtin.assert:
+    that:
+      - nginx_site_server_name is match('^[A-Za-z0-9][A-Za-z0-9.-]*$')
+  when: nginx_site_enabled | bool
+
+- name: Instalar Nginx
+  ansible.builtin.package:
+    name: nginx
+    state: present
+  register: _nginx_package
+
+- name: Administrar el sitio y el servicio Nginx
+  when: not ansible_check_mode or not _nginx_package.changed
+  block:
+    - name: Crear el directorio del sitio Nginx
+      ansible.builtin.file:
+        path: /var/www/html/ansible-nginx
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      register: _nginx_docroot
+      when: nginx_site_enabled | bool
+
+    - name: Publicar la página de prueba de Nginx
+      ansible.builtin.copy:
+        dest: /var/www/html/ansible-nginx/index.html
+        content: |
+          <!doctype html>
+          <html lang="es"><meta charset="utf-8"><title>Nginx</title><h1>Nginx configurado con Ansible</h1></html>
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - nginx_site_enabled | bool
+        - not ansible_check_mode or not _nginx_docroot.changed
+
+    - name: Configurar el sitio administrado por Ansible
+      ansible.builtin.template:
+        src: site.conf.j2
+        dest: /etc/nginx/conf.d/90-ansible-site.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when: nginx_site_enabled | bool
+      notify: Aplicar configuración de Nginx
+
+    - name: Retirar solo la configuración del sitio administrado al deshabilitarlo
+      ansible.builtin.file:
+        path: /etc/nginx/conf.d/90-ansible-site.conf
+        state: absent
+      when: not nginx_site_enabled | bool
+      notify: Aplicar configuración de Nginx
+
+    - name: Habilitar e iniciar Nginx
+      ansible.builtin.systemd_service:
+        name: nginx
+        enabled: true
+        state: started

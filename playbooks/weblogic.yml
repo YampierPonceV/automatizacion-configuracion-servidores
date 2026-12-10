@@ -1,0 +1,10 @@
+---
+- name: Configurar Oracle WebLogic Server
+  hosts: weblogic
+  gather_facts: true
+  become: true
+  pre_tasks:
+    - name: Verificar plataforma
+      ansible.builtin.import_tasks: tasks/validate_platform.yml
+  roles:
+    - role: weblogic

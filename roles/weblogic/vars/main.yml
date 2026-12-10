@@ -1,0 +1,3 @@
+---
+_weblogic_inventory_pointer: "{{ weblogic_install_root }}/oraInst.loc"
+_weblogic_install_complete: "{{ weblogic_oracle_home }}/.ansible-install-complete"

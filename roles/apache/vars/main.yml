@@ -1,0 +1,13 @@
+---
+_apache_by_family:
+  Debian:
+    package: apache2
+    service: apache2
+    ctl: /usr/sbin/apache2ctl
+    site: /etc/apache2/sites-enabled/90-ansible-site.conf
+  RedHat:
+    package: httpd
+    service: httpd
+    ctl: /usr/sbin/apachectl
+    site: /etc/httpd/conf.d/90-ansible-site.conf
+_apache_platform: "{{ _apache_by_family[ansible_facts['os_family']] }}"

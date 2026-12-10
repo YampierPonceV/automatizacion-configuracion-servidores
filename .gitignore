@@ -1,0 +1,6 @@
+*.retry
+vault.yml
+vault.yaml
+.vault-pass*
+artifacts/*
+!artifacts/README.md

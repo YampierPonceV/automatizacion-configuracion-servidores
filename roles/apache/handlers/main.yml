@@ -1,0 +1,14 @@
+---
+- name: Validar la configuración completa de Apache
+  ansible.builtin.command:
+    argv: ["{{ _apache_platform.ctl }}", configtest]
+  changed_when: false
+  when: not ansible_check_mode
+  listen: Aplicar configuración de Apache
+
+- name: Recargar Apache
+  ansible.builtin.systemd_service:
+    name: "{{ _apache_platform.service }}"
+    state: reloaded
+  when: not ansible_check_mode
+  listen: Aplicar configuración de Apache

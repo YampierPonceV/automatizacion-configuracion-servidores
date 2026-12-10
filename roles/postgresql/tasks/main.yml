@@ -1,0 +1,61 @@
+---
+- name: Proteger los roles y bases de datos reservados del clúster
+  ansible.builtin.assert:
+    that:
+      - "'postgres' not in (postgresql_roles | map(attribute='name') | list)"
+      - postgresql_roles | map(attribute='name') | select('match', '^pg_') | list | length == 0
+      - postgresql_databases | map(attribute='name') | intersect(['postgres', 'template0', 'template1']) | length == 0
+    fail_msg: Declara solo roles y bases de aplicación; no incluyas usuarios ni bases de sistema.
+
+- name: Instalar PostgreSQL y las dependencias de sus módulos Ansible
+  ansible.builtin.package:
+    name: "{{ _postgresql_packages_by_family[ansible_facts['os_family']] }}"
+    state: present
+  register: _postgresql_packages
+
+- name: Inicializar el clúster por defecto en Red Hat solo si no existe
+  ansible.builtin.command:
+    argv: [/usr/bin/postgresql-setup, --initdb]
+    creates: /var/lib/pgsql/data/PG_VERSION
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Habilitar e iniciar PostgreSQL
+  ansible.builtin.systemd_service:
+    name: postgresql
+    enabled: true
+    state: started
+  when: not ansible_check_mode or not _postgresql_packages.changed
+
+- name: Comprobar el clúster y aprovisionar recursos locales
+  become: true
+  become_user: postgres
+  when: not ansible_check_mode
+  block:
+    - name: Verificar la conexión local a PostgreSQL
+      community.postgresql.postgresql_ping:
+        login_user: postgres
+      register: _postgresql_ping
+      failed_when: not (_postgresql_ping.is_available | default(false))
+
+    - name: Crear los roles de aplicación sin privilegios administrativos
+      community.postgresql.postgresql_user:
+        login_user: postgres
+        name: "{{ item.name }}"
+        password: "{{ item.password | default(omit) }}"
+        role_attr_flags: LOGIN,NOSUPERUSER,NOCREATEROLE,NOCREATEDB,NOREPLICATION,NOBYPASSRLS
+        state: present
+      environment:
+        PGOPTIONS: "-c password_encryption=scram-sha-256"
+      loop: "{{ postgresql_roles }}"
+      no_log: true
+      diff: false
+
+    - name: Crear las bases de datos declaradas
+      community.postgresql.postgresql_db:
+        login_user: postgres
+        name: "{{ item.name }}"
+        owner: "{{ item.owner }}"
+        state: present
+      loop: "{{ postgresql_databases }}"
+      loop_control:
+        label: "{{ item.name }}"

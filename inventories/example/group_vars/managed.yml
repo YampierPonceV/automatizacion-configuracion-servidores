@@ -1,0 +1,14 @@
+---
+ansible_user: operador
+base_timezone: Etc/UTC
+base_packages_extra: []
+base_groups: []
+base_users: []
+# Ejemplo:
+# base_groups:
+#   - operadores
+# base_users:
+#   - name: despliegue
+#     groups: [operadores]
+#     ssh_keys:
+#       - "ssh-ed25519 <clave_publica> despliegue"

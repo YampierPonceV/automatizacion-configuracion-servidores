@@ -1,0 +1,45 @@
+---
+- name: Actualizar la caché APT si está vencida
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Instalar paquetes base
+  ansible.builtin.package:
+    name: "{{ base_packages + base_packages_extra }}"
+    state: present
+
+- name: Configurar la zona horaria
+  community.general.timezone:
+    name: "{{ base_timezone }}"
+  when: base_timezone | length > 0
+
+- name: Crear los grupos locales declarados
+  ansible.builtin.group:
+    name: "{{ item }}"
+    state: present
+  loop: "{{ base_groups }}"
+
+- name: Crear o actualizar las cuentas declaradas
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    comment: "{{ item.comment | default(omit) }}"
+    shell: "{{ item.shell | default('/bin/bash') }}"
+    groups: "{{ item.groups | default(omit) }}"
+    append: "{{ true if 'groups' in item else omit }}"
+    create_home: true
+    state: present
+  loop: "{{ base_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Agregar claves públicas sin quitar las existentes
+  ansible.posix.authorized_key:
+    user: "{{ item.0.name }}"
+    key: "{{ item.1 }}"
+    state: present
+  loop: "{{ base_users | subelements('ssh_keys', skip_missing=True) }}"
+  loop_control:
+    label: "{{ item.0.name }}"
+  when: not ansible_check_mode

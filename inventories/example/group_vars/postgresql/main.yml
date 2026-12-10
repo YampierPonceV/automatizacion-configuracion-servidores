@@ -1,0 +1,10 @@
+---
+postgresql_roles: []
+postgresql_databases: []
+# Ejemplo: define vault_postgresql_app_password en el vault.yml de este grupo.
+# postgresql_roles:
+#   - name: app
+#     password: "{{ vault_postgresql_app_password }}"
+# postgresql_databases:
+#   - name: appdb
+#     owner: app

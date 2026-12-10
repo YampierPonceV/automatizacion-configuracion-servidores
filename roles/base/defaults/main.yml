@@ -1,0 +1,9 @@
+---
+base_timezone: Etc/UTC
+base_packages:
+  - acl
+  - ca-certificates
+  - "{{ 'curl' if ansible_facts['os_family'] == 'Debian' else '/usr/bin/curl' }}"
+base_packages_extra: []
+base_groups: []
+base_users: []

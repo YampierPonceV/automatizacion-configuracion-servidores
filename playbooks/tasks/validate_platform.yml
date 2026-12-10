@@ -1,0 +1,9 @@
+---
+- name: Verificar que el destino sea Linux con systemd y una familia admitida
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['system'] == 'Linux'
+      - ansible_facts['service_mgr'] == 'systemd'
+      - ansible_facts['os_family'] in ['Debian', 'RedHat']
+      - ansible_facts['os_family'] != 'RedHat' or ansible_facts['distribution_major_version'] | int >= 9
+    fail_msg: Se requiere Debian/Ubuntu o un sistema de la familia Red Hat (RHEL 9 o posterior) con systemd.

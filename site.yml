@@ -1,0 +1,18 @@
+---
+- name: Configurar la base Linux
+  ansible.builtin.import_playbook: playbooks/base.yml
+
+- name: Instalar Nginx
+  ansible.builtin.import_playbook: playbooks/nginx.yml
+
+- name: Instalar Apache HTTP Server
+  ansible.builtin.import_playbook: playbooks/apache.yml
+
+- name: Instalar JBoss EAP
+  ansible.builtin.import_playbook: playbooks/jboss.yml
+
+- name: Instalar Oracle WebLogic Server
+  ansible.builtin.import_playbook: playbooks/weblogic.yml
+
+- name: Instalar PostgreSQL
+  ansible.builtin.import_playbook: playbooks/postgresql.yml

@@ -1,0 +1,18 @@
+[Unit]
+Description=Oracle WebLogic Server (AdminServer)
+After=network.target
+
+[Service]
+Type=simple
+User={{ weblogic_user }}
+Group={{ weblogic_group }}
+WorkingDirectory={{ weblogic_domain_home }}
+Environment="JAVA_HOME={{ weblogic_java_home }}"
+ExecStart=/bin/bash "{{ weblogic_domain_home }}/bin/startWebLogic.sh"
+UMask=0027
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=120s
+
+[Install]
+WantedBy=multi-user.target

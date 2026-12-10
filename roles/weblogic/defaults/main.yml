@@ -1,0 +1,11 @@
+---
+weblogic_installer_src: ""
+weblogic_installer_sha256: ""
+weblogic_java_home: ""
+weblogic_install_root: /opt/weblogic
+weblogic_oracle_home: "{{ weblogic_install_root }}/oracle-home"
+weblogic_inventory_dir: "{{ weblogic_install_root }}/oraInventory"
+weblogic_user: weblogic
+weblogic_group: weblogic
+weblogic_user_home: /var/lib/weblogic
+weblogic_domain_home: ""

@@ -1,0 +1,5 @@
+---
+# ZIP oficial en el nodo controlador de Ansible.
+jboss_archive_src: ""
+jboss_archive_sha256: ""
+jboss_archive_root: jboss-eap-8.1
