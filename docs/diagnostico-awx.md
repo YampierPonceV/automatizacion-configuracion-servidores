@@ -7,10 +7,10 @@ hosts, el job falla sin abrir ninguna conexión al destino.
 
 Desde el entorno de ejecución, el playbook prueba solo el puerto TCP configurado.
 Si está abierto, abre una sesión SSH (Linux) o WinRM (Windows), lee el hostname
-real y lista los servicios en ejecución que son visibles para la cuenta. No
-instala paquetes, no reinicia servicios y no consulta procesos o puertos de
-aplicaciones. No usa ICMP: un puerto abierto por sí solo no confirma que las
-credenciales funcionen.
+real, identifica el sistema operativo y su versión, y lista los servicios en
+ejecución que son visibles para la cuenta. No instala paquetes, no reinicia
+servicios y no consulta procesos o puertos de aplicaciones. No usa ICMP: un
+puerto abierto por sí solo no confirma que las credenciales funcionen.
 
 ## Configuración en AWX
 
@@ -75,9 +75,16 @@ Busca `diagnostico_servidor` en **Output** del job. También se publica como
 artefacto con `set_stats`, bajo `artifacts.diagnostico_servidor` en el detalle
 del job (`GET /api/v2/jobs/{id}/`).
 
+En Linux, `sistema_operativo` y `version_so` muestran la distribución y su
+versión (por ejemplo, `Ubuntu` y `24.04`), no la versión del kernel. En Windows,
+el nombre incluye la edición si la cuenta puede consultarla; si no, muestra
+`Windows`. `version_so` muestra la versión del sistema con el número de
+compilación que informa Windows. Un dato no disponible se devuelve como `null`
+y no impide consultar los servicios.
+
 | Resultado | Qué significa |
 | --- | --- |
-| `ok` | Sesión confirmada. Devuelve `hostname`, `servicios_en_ejecucion` y `cantidad_servicios_visibles`. Una lista vacía indica que no se vieron servicios activos. |
+| `ok` | Sesión confirmada. Devuelve `hostname`, `sistema_operativo`, `version_so`, `servicios_en_ejecucion` y `cantidad_servicios_visibles`. Una lista vacía indica que no se vieron servicios activos. |
 | `ip_invalida`, `ip_no_inventariada`, `ip_ambigua` | La solicitud no identifica exactamente un servidor autorizado. |
 | `puerto_invalido`, `transporte_invalido` | La configuración de gestión del host en el inventario no es válida. |
 | `puerto_rechazado`, `timeout_red`, `sin_ruta`, `error_dns` | No se completó la prueba TCP. Un timeout no permite distinguir entre firewall, caída y otros problemas de red. |

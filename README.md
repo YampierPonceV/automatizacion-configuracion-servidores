@@ -71,7 +71,8 @@ en ese caso la configuración base no se aplica.
 ## Diagnóstico de servidores desde AWX
 
 `playbooks/diagnostico_servidor.yml` recibe una IP del inventario, prueba la
-conexión SSH o WinRM y devuelve el hostname y los servicios en ejecución.
+conexión SSH o WinRM y devuelve el hostname, el sistema operativo con su
+versión y los servicios en ejecución.
 Es de solo lectura e independiente de `site.yml`. Consulta la
 [guía de configuración y errores para AWX](docs/diagnostico-awx.md).
 

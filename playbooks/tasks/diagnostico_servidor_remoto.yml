@@ -1,22 +1,20 @@
 ---
-- name: Verificar la sesión de gestión y consultar el hostname
+- name: Verificar la sesión de gestión y consultar los datos del sistema
   block:
-    - name: Obtener hostname vía SSH
+    - name: Obtener hostname y distribución vía SSH
       ansible.builtin.setup:
-        gather_subset: ['!all', '!min', platform]
-        filter: [ansible_hostname]
+        gather_subset: ['!all', '!min', platform, distribution]
+        filter: [ansible_hostname, ansible_distribution, ansible_distribution_version]
       register: _diag_host_linux
       when: _diag.transporte == 'ssh'
       # OpenSSH oculta el motivo del rechazo antes de registrarlo con no_log.
-      # Esta tarea no recibe secretos como argumentos; solo solicita el hostname.
+      # Esta tarea no recibe secretos como argumentos; solo solicita datos del sistema.
       no_log: false
 
-    - name: Obtener hostname vía WinRM
-      ansible.windows.win_command:
-        argv: [hostname.exe]
+    - name: Obtener hostname y versión de Windows vía WinRM
+      ansible.windows.setup:
+        gather_subset: ['!all', '!min', platform, distribution]
       register: _diag_host_windows
-      changed_when: false
-      check_mode: false
       when: _diag.transporte == 'winrm'
   delegate_to: "{{ _diag.inventario }}"
   timeout: 45
@@ -24,16 +22,28 @@
   ignore_errors: true
   no_log: true
 
-- name: Registrar el hostname y detectar si falló la sesión
+- name: Registrar el hostname, el sistema operativo y el estado de la sesión
   ansible.builtin.set_fact:
-    _diag: "{{ _diag | combine({'etapa': 'hostname', 'hostname': _diag_hostname or none, 'codigo': 'ok' if _diag_hostname else 'error_hostname'}) }}"
+    _diag: >-
+      {{ _diag | combine({
+        'etapa': 'hostname',
+        'hostname': _diag_hostname or none,
+        'sistema_operativo': _diag_nombre_so or none,
+        'version_so': _diag_version_so or none,
+        'codigo': 'ok' if _diag_hostname else 'error_hostname'
+      }) }}
     _diag_respuesta: "{{ _diag_host_respuesta }}"
   vars:
     _diag_host_respuesta: "{{ _diag_host_linux if _diag.transporte == 'ssh' else _diag_host_windows }}"
-    _diag_hostname: >-
-      {{ (_diag_host_respuesta.ansible_facts.ansible_hostname | default('') if _diag.transporte == 'ssh'
-          else _diag_host_respuesta.stdout | default('')) | trim
-         if (_diag_host_respuesta is succeeded) and (_diag_host_respuesta is reachable) else '' }}
+    _diag_datos_sistema: >-
+      {{ (_diag_host_respuesta.ansible_facts | default({}))
+         if (_diag_host_respuesta is succeeded) and (_diag_host_respuesta is reachable) else {} }}
+    _diag_hostname: "{{ _diag_datos_sistema.ansible_hostname | default('', true) | trim }}"
+    # Windows puede informar solo la familia si la cuenta no puede consultar la edición.
+    _diag_nombre_so: >-
+      {{ _diag_datos_sistema.ansible_distribution |
+         default(_diag_datos_sistema.ansible_os_family | default('', true), true) | trim }}
+    _diag_version_so: "{{ _diag_datos_sistema.ansible_distribution_version | default('', true) | trim }}"
   no_log: true
 
 - name: Consultar los servicios registrados en el sistema

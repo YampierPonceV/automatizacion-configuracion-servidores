@@ -7,7 +7,7 @@
   vars:
     _diag_helper: "{{ playbook_dir }}/files/diagnostico_red.py"
     _diag_mensajes:
-      ok: Conexión remota verificada; hostname y servicios consultados.
+      ok: Conexión remota verificada; datos del sistema y servicios consultados.
       ip_invalida: Indica una sola dirección IPv4 o IPv6 válida en diagnostico_ip.
       ip_no_inventariada: La IP no pertenece a un host del grupo diagnostico_servidores.
       ip_ambigua: La IP coincide con más de un host del inventario; corrige el duplicado.
@@ -55,6 +55,8 @@
           etapa: inventario
           tcp_abierto: null
           hostname: null
+          sistema_operativo: null
+          version_so: null
           servicios_en_ejecucion: []
           cantidad_servicios_visibles: null
 
