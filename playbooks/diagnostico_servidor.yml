@@ -1,0 +1,125 @@
+---
+- name: Diagnosticar un servidor Linux o Windows por IP
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    _diag_helper: "{{ playbook_dir }}/files/diagnostico_red.py"
+    _diag_mensajes:
+      ok: Conexión remota verificada; hostname y servicios consultados.
+      ip_invalida: Indica una sola dirección IPv4 o IPv6 válida en diagnostico_ip.
+      ip_no_inventariada: La IP no pertenece a un host del grupo diagnostico_servidores.
+      ip_ambigua: La IP coincide con más de un host del inventario; corrige el duplicado.
+      transporte_invalido: Define ansible_connection como ssh para Linux o winrm para Windows.
+      puerto_invalido: Define un puerto TCP entre 1 y 65535 en el inventario.
+      puerto_rechazado: Conexión rechazada; revisa el puerto configurado, el listener y el firewall.
+      timeout_red: No respondió el puerto TCP; revisa ruta, ACL, firewall y disponibilidad.
+      sin_ruta: No hay ruta al destino desde el entorno de ejecución; revisa la red.
+      error_dns: El entorno de ejecución no pudo resolver el nombre; revisa DNS y ansible_host.
+      error_red: No se pudo abrir la conexión TCP desde el entorno de ejecución.
+      identidad_ssh: La clave del servidor SSH no es conocida o no coincide; verifica su huella.
+      error_tls: Falló la negociación TLS; revisa el certificado, la CA, el FQDN y el esquema WinRM.
+      credenciales: La autenticación fue rechazada; revisa cuenta, clave o contraseña y política de acceso.
+      dependencias: Revisa los requisitos del entorno de ejecución y el intérprete remoto.
+      permisos: La cuenta no tiene permisos suficientes para conectarse o ejecutar la consulta.
+      timeout_remoto: La sesión o la consulta remota excedió su tiempo de espera.
+      error_protocolo: El puerto respondió, pero falló el protocolo; revisa listener y configuración.
+      fallo_conexion_remota: La conexión remota falló sin una causa concluyente; revisa SSH o WinRM.
+      error_hostname: La consulta del hostname falló o no devolvió un valor.
+      error_servicios: No se pudo obtener la lista de servicios.
+      servicios_incompletos: Windows omitió uno o más servicios; revisa permisos y configuración.
+  tasks:
+    - name: Validar la IP y buscarla únicamente en el inventario de diagnóstico
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ _diag_helper }}", seleccionar, "{{ diagnostico_ip | default('') }}"]
+        expand_argument_vars: false
+        stdin: >-
+          {%- set candidatos = namespace(items=[]) -%}
+          {%- for nombre in groups.get('diagnostico_servidores', []) -%}
+          {%-   set equipo = hostvars[nombre] -%}
+          {%-   set ip = equipo.diagnostico_ip_inventario | default(equipo.ansible_host | default(nombre)) -%}
+          {%-   set candidatos.items = candidatos.items + [{'nombre': nombre, 'ip': ip | string}] -%}
+          {%- endfor -%}
+          {{ candidatos.items | to_json }}
+      register: _diag_seleccion
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Inicializar el resultado
+      ansible.builtin.set_fact:
+        _diag: "{{ _diag_base | combine(_diag_seleccion.stdout | from_json) }}"
+      vars:
+        _diag_base:
+          etapa: inventario
+          tcp_abierto: null
+          hostname: null
+          servicios_en_ejecucion: []
+          cantidad_servicios_visibles: null
+
+    - name: Comprobar la conectividad al puerto de gestión
+      when: _diag.codigo == 'ok'
+      vars:
+        _diag_equipo: "{{ hostvars[_diag.inventario] }}"
+        _diag_transporte: "{{ _diag_equipo.ansible_connection | default('') | split('.') | last }}"
+        _diag_destino: "{{ _diag_equipo['ansible_' ~ _diag_transporte ~ '_host'] | default(_diag_equipo.ansible_host | default(_diag.inventario)) }}"
+        _diag_puerto_predeterminado: "{{ 5986 if _diag_transporte == 'winrm' else 22 }}"
+        _diag_puerto: "{{ _diag_equipo['ansible_' ~ _diag_transporte ~ '_port'] | default(_diag_equipo.ansible_port | default(_diag_puerto_predeterminado)) }}"
+      block:
+        - name: Comprobar que el inventario declare SSH o WinRM
+          ansible.builtin.set_fact:
+            _diag: "{{ _diag | combine({'codigo': 'transporte_invalido'}) }}"
+          when: _diag_transporte not in ['ssh', 'winrm']
+
+        - name: Probar solo el destino y el puerto configurados
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", "{{ _diag_helper }}", tcp, "{{ _diag_destino }}", "{{ _diag_puerto | string }}"]
+            expand_argument_vars: false
+          register: _diag_prueba_tcp
+          changed_when: false
+          check_mode: false
+          timeout: 20
+          ignore_errors: true
+
+        - name: Registrar el resultado de la prueba TCP
+          ansible.builtin.set_fact:
+            _diag: >-
+              {{ _diag | combine({
+                'etapa': 'tcp',
+                'destino': _diag_destino,
+                'transporte': _diag_transporte,
+                'puerto': _diag_puerto,
+                'tcp_abierto': none if _diag_codigo_tcp == 'puerto_invalido' else (_diag_codigo_tcp == 'ok'),
+                'codigo': _diag_codigo_tcp
+              }) }}
+          vars:
+            _diag_codigo_tcp: "{{ 'error_red' if _diag_prueba_tcp is failed else (_diag_prueba_tcp.stdout | from_json).codigo }}"
+
+    - name: Ejecutar consultas remotas de solo lectura
+      ansible.builtin.include_tasks: tasks/diagnostico_servidor_remoto.yml
+      when: _diag.codigo == 'ok'
+
+    - name: Preparar el resultado para la salida y los artefactos de AWX
+      ansible.builtin.set_fact:
+        diagnostico_servidor: >-
+          {{ _diag | combine({
+            'estado': 'ok' if _diag.codigo == 'ok' else 'error',
+            'mensaje': _diag_mensajes[_diag.codigo]
+          }) }}
+
+    - name: Mostrar el diagnóstico
+      ansible.builtin.debug:
+        var: diagnostico_servidor
+
+    - name: Publicar el diagnóstico como artefacto global del job
+      ansible.builtin.set_stats:
+        data:
+          diagnostico_servidor: "{{ diagnostico_servidor }}"
+        per_host: false
+        aggregate: false
+
+    - name: Marcar el job como fallido si el diagnóstico no se completó
+      ansible.builtin.fail:
+        msg: "{{ diagnostico_servidor.codigo }}: {{ diagnostico_servidor.mensaje }}"
+      when: diagnostico_servidor.estado == 'error'

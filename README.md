@@ -19,6 +19,7 @@ site.yml              # Aplica base y todos los servicios por grupo
 ansible.cfg
 requirements.yml      # Colecciones de Ansible
 inventories/example/  # Inventario editable y variables de grupo
+inventories/diagnostico/ # Inventario de ejemplo para diagnóstico Linux/Windows
 playbooks/            # Un playbook por componente
 roles/                # Valores por defecto, tareas y, según el rol, plantillas y handlers
 artifacts/            # Ubicación opcional para instaladores locales
@@ -66,6 +67,13 @@ garantiza que un servicio pueda arrancar. Si `sudo` pide contraseña, agrega
 todos los grupos y sus variables. Puedes ejecutar un servicio individual, por
 ejemplo `ansible-playbook -i inventories/lab/hosts.yml playbooks/postgresql.yml`;
 en ese caso la configuración base no se aplica.
+
+## Diagnóstico de servidores desde AWX
+
+`playbooks/diagnostico_servidor.yml` recibe una IP del inventario, prueba la
+conexión SSH o WinRM y devuelve el hostname y los servicios en ejecución.
+Es de solo lectura e independiente de `site.yml`. Consulta la
+[guía de configuración y errores para AWX](docs/diagnostico-awx.md).
 
 ## Configuración por servicio
 

@@ -1,0 +1,108 @@
+---
+- name: Verificar la sesión de gestión y consultar el hostname
+  block:
+    - name: Obtener hostname vía SSH
+      ansible.builtin.setup:
+        gather_subset: ['!all', '!min', platform]
+        filter: [ansible_hostname]
+      register: _diag_host_linux
+      when: _diag.transporte == 'ssh'
+      # OpenSSH oculta el motivo del rechazo antes de registrarlo con no_log.
+      # Esta tarea no recibe secretos como argumentos; solo solicita el hostname.
+      no_log: false
+
+    - name: Obtener hostname vía WinRM
+      ansible.windows.win_command:
+        argv: [hostname.exe]
+      register: _diag_host_windows
+      changed_when: false
+      check_mode: false
+      when: _diag.transporte == 'winrm'
+  delegate_to: "{{ _diag.inventario }}"
+  timeout: 45
+  ignore_unreachable: true
+  ignore_errors: true
+  no_log: true
+
+- name: Registrar el hostname y detectar si falló la sesión
+  ansible.builtin.set_fact:
+    _diag: "{{ _diag | combine({'etapa': 'hostname', 'hostname': _diag_hostname or none, 'codigo': 'ok' if _diag_hostname else 'error_hostname'}) }}"
+    _diag_respuesta: "{{ _diag_host_respuesta }}"
+  vars:
+    _diag_host_respuesta: "{{ _diag_host_linux if _diag.transporte == 'ssh' else _diag_host_windows }}"
+    _diag_hostname: >-
+      {{ (_diag_host_respuesta.ansible_facts.ansible_hostname | default('') if _diag.transporte == 'ssh'
+          else _diag_host_respuesta.stdout | default('')) | trim
+         if (_diag_host_respuesta is succeeded) and (_diag_host_respuesta is reachable) else '' }}
+  no_log: true
+
+- name: Consultar los servicios registrados en el sistema
+  when: _diag.codigo == 'ok'
+  block:
+    - name: Consultar servicios de Linux
+      ansible.builtin.service_facts:
+      register: _diag_serv_linux
+      delegate_to: "{{ _diag.inventario }}"
+      when: _diag.transporte == 'ssh'
+      timeout: 90
+      ignore_unreachable: true
+      ignore_errors: true
+      no_log: true
+
+    - name: Consultar servicios de Windows
+      ansible.windows.win_service_info:
+      register: _diag_serv_windows
+      delegate_to: "{{ _diag.inventario }}"
+      when: _diag.transporte == 'winrm'
+      timeout: 90
+      ignore_unreachable: true
+      ignore_errors: true
+      no_log: true
+
+    - name: Registrar los servicios visibles y los que están en ejecución
+      ansible.builtin.set_fact:
+        _diag: >-
+          {{ _diag | combine({
+            'etapa': 'servicios',
+            'cantidad_servicios_visibles': (_diag_visibles | length) if _diag_servicios_leidos else none,
+            'servicios_en_ejecucion': _diag_visibles | selectattr('state', 'equalto', _diag_estado_activo) | map(attribute='name') | sort,
+            'codigo': _diag_codigo_servicios
+          }) }}
+        _diag_respuesta: "{{ _diag_serv_respuesta }}"
+      vars:
+        _diag_serv_respuesta: "{{ _diag_serv_linux if _diag.transporte == 'ssh' else _diag_serv_windows }}"
+        _diag_servicios_crudos: >-
+          {{ (_diag_serv_respuesta.ansible_facts.services | default(none)) if _diag.transporte == 'ssh'
+             else (_diag_serv_respuesta.services | default(none)) }}
+        _diag_servicios_leidos: >-
+          {{ (_diag_serv_respuesta is succeeded) and (_diag_serv_respuesta is reachable)
+             and (_diag_servicios_crudos is not none) }}
+        _diag_visibles: >-
+          {{ (_diag_servicios_crudos.values() | list if _diag.transporte == 'ssh'
+              else _diag_servicios_crudos) if _diag_servicios_leidos else [] }}
+        _diag_estado_activo: "{{ 'running' if _diag.transporte == 'ssh' else 'started' }}"
+        _diag_codigo_servicios: >-
+          {{ 'error_servicios' if not _diag_servicios_leidos else
+             ('servicios_incompletos' if _diag.transporte == 'winrm' and
+             (_diag_serv_respuesta.warnings | default([]) | join(' ') is search('Failed to open service'))
+             else 'ok') }}
+      no_log: true
+
+- name: Clasificar los fallos remotos sin publicar detalles de autenticación
+  when: _diag.codigo in ['error_hostname', 'error_servicios']
+  no_log: true
+  block:
+    - name: Interpretar el error de SSH, WinRM o del módulo
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ _diag_helper }}", clasificar, "{{ _diag.etapa }}"]
+        stdin: >-
+          {{ _diag_respuesta | dict2items |
+             selectattr('key', 'in', ['msg', 'stderr', 'module_stderr', 'exception', 'unreachable']) |
+             list | items2dict | to_json }}
+      register: _diag_clasificacion
+      changed_when: false
+      check_mode: false
+
+    - name: Guardar solamente el código de error normalizado
+      ansible.builtin.set_fact:
+        _diag: "{{ _diag | combine(_diag_clasificacion.stdout | from_json) }}"
