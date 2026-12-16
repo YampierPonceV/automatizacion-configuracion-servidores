@@ -1,10 +1,85 @@
 ---
-- name: Consultar servicios críticos de Linux
-  hosts: "nginx:postgresql:jboss:weblogic"
-  gather_facts: true
+- name: Seleccionar el servidor de servicios críticos por IP
+  hosts: localhost
+  gather_facts: false
+  any_errors_fatal: true
   vars:
-    _sc_grupos: "{{ group_names | intersect(['nginx', 'postgresql', 'jboss', 'weblogic']) | sort }}"
+    ansible_connection: local
+    ansible_become: false
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    _sc_patron_grupos: &sc_patron_grupos "nginx:postgresql:jboss:weblogic"
+    _sc_errores_ip:
+      ip_invalida: Indica una sola dirección IPv4 o IPv6 en servicios_criticos_ip.
+      ip_no_inventariada: La IP no pertenece a un host de los grupos de servicios críticos.
+      ip_ambigua: La IP coincide con más de un host de los grupos de servicios críticos.
+  tasks:
+    - name: Evitar que Limit excluya al servidor seleccionado
+      ansible.builtin.assert:
+        that:
+          - ansible_limit | default('') | length == 0
+        fail_msg: Deja Limit vacío; la encuesta selecciona el servidor.
+        quiet: true
+
+    - name: Seleccionar una IP registrada sin abrir conexiones al destino
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/files/diagnostico_red.py"
+          - seleccionar
+          - "{{ servicios_criticos_ip | default('') | string }}"
+        expand_argument_vars: false
+        stdin: >-
+          {%- set datos = namespace(hosts=[], candidatos=[]) -%}
+          {%- for grupo in (_sc_patron_grupos | split(':')) -%}
+            {%- set datos.hosts = datos.hosts + groups.get(grupo, []) -%}
+          {%- endfor -%}
+          {%- for nombre in (datos.hosts | unique(case_sensitive=true)) if nombre != 'localhost' -%}
+            {%- set equipo = hostvars[nombre] -%}
+            {%- set ip = equipo.diagnostico_ip_inventario | default(equipo.ansible_host | default(nombre)) -%}
+            {%- set datos.candidatos = datos.candidatos + [{'nombre': nombre, 'ip': ip | string}] -%}
+          {%- endfor -%}
+          {{ datos.candidatos | to_json }}
+      register: _sc_seleccion
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Guardar el resultado de la selección
+      ansible.builtin.set_fact:
+        _sc_objetivo: "{{ _sc_seleccion.stdout | from_json }}"
+
+    - name: Rechazar la solicitud si no identifica un único servidor
+      ansible.builtin.fail:
+        msg: >-
+          {{ _sc_objetivo.codigo }}:
+          {{ _sc_errores_ip[_sc_objetivo.codigo] }}
+      when: _sc_objetivo.codigo != 'ok'
+
+- name: Consultar los servicios críticos del servidor seleccionado
+  hosts: *sc_patron_grupos
+  gather_facts: false
+  vars:
+    _sc_patron_grupos: *sc_patron_grupos
+    _sc_objetivo_local: "{{ hostvars['localhost']._sc_objetivo | default({}) }}"
+    _sc_grupos: "{{ group_names | intersect(_sc_patron_grupos | split(':')) | sort }}"
   pre_tasks:
+    # Se excluyen los demás hosts antes de recopilar facts o abrir una sesión.
+    - name: Omitir los hosts que no coinciden con la IP
+      ansible.builtin.meta: end_host
+      when:
+        - _sc_objetivo_local.codigo | default('') == 'ok'
+        - inventory_hostname != _sc_objetivo_local.inventario
+
+    - name: Comprobar que la selección local se ejecutó
+      ansible.builtin.assert:
+        that:
+          - _sc_objetivo_local.codigo | default('') == 'ok'
+        fail_msg: Deja Limit vacío para que el playbook pueda seleccionar el host desde localhost.
+        quiet: true
+
+    - name: Recopilar datos del servidor seleccionado
+      ansible.builtin.setup:
+
     - name: Verificar plataforma
       ansible.builtin.import_tasks: tasks/validate_platform.yml
 

@@ -1,9 +1,12 @@
 # Servicios críticos de Linux desde AWX
 
-`playbooks/servicios_criticos.yml` consulta únicamente las unidades declaradas
-para los grupos `nginx`, `postgresql`, `jboss` y `weblogic`. Un host en varios
-grupos recibe un solo reporte con los servicios de esos grupos. Apache,
-Windows y los despliegues en contenedores no están cubiertos.
+`playbooks/servicios_criticos.yml` recibe una IPv4 o IPv6 en
+`servicios_criticos_ip` y selecciona un único servidor de los grupos
+`nginx`, `postgresql`, `jboss` y `weblogic`. Si la IP no es válida, no está
+inventariada en esos grupos o coincide con varios hosts, falla antes de
+contactar a un destino. Un host en varios grupos recibe un solo reporte con
+los servicios de esos grupos. Apache, Windows y los despliegues en
+contenedores no están cubiertos.
 
 La consulta usa SSH y lee información de systemd y los sockets IP del
 servidor. No instala paquetes, no cambia la configuración de arranque, no
@@ -20,17 +23,25 @@ reinicia servicios ni abre conexiones a los puertos de aplicación.
    [`inventories/example/group_vars/managed.yml`](../inventories/example/group_vars/managed.yml)
    a las variables del grupo padre `managed` (o a las variables del inventario
    en AWX) y adapta los nombres de unidad. No copies las direcciones ficticias
-   del ejemplo. Mantén la verificación de claves SSH.
+   del ejemplo. Usa la IP del host en `ansible_host`; si conectas por un
+   FQDN, define `diagnostico_ip_inventario` con la IP que se ingresará en la
+   encuesta. La conexión seguirá usando el endpoint del inventario. Reserva
+   `localhost` para el entorno de ejecución y conserva la verificación de
+   claves SSH.
 3. **Credentials.** Usa una credencial tipo **Machine** de SSH. La consulta
    funciona sin `sudo`, pero `ss` puede ocultar los procesos de otros usuarios
    y, por tanto, sus puertos. Si está autorizado y necesitas mayor visibilidad,
    define `servicios_criticos_usar_sudo: true` en el inventario y configura la
    credencial para elevación. Solo la tarea de consulta solicita elevación.
-4. **Job Template.** Crea `Consultar servicios críticos de Linux` con
+4. **Job Template.** Crea `Consultar servicios críticos` con
    **Job Type: Run**, el inventario, proyecto, credencial y EE anteriores, y
-   el playbook `playbooks/servicios_criticos.yml`, no `site.yml`. No se
-   necesita Survey. Para la primera ejecución, usa **Limit** con un host de
-   laboratorio.
+   el playbook `playbooks/servicios_criticos.yml`, no `site.yml`. Deja
+   **Limit** vacío para que la selección inicial se ejecute en `localhost`.
+   No habilites las variables libres en **Prompt on Launch**.
+5. **Survey.** Agrega una pregunta obligatoria **IP del servidor**, tipo
+   **Text**, con **Answer variable name** `servicios_criticos_ip` y longitud
+   máxima de `45`. Habilita la encuesta y usa **Launch** con la IP de un host
+   de laboratorio.
 
 Por defecto, en Debian y Ubuntu se descubren los clústeres PostgreSQL con
 `pg_lsclusters` y se consulta la unidad de cada clúster: la unidad general
@@ -45,7 +56,8 @@ preexistente.
 
 ## Interpretar el resultado
 
-En **Output** se imprime un reporte por host. El Job también publica
+En **Output** se imprime un reporte con la IP consultada, el hostname y los
+servicios del host seleccionado. El Job también publica
 `artifacts.servicios_criticos` en `GET /api/v2/jobs/{id}/`, con el nombre de
 inventario de cada host como clave. Cada fila separa:
 
@@ -71,9 +83,12 @@ inventario de cada host como clave. Cada fila separa:
 
 ```bash
 ansible-playbook -i inventories/example/hosts.yml playbooks/servicios_criticos.yml --syntax-check
-ansible-playbook -i /ruta/hosts.yml playbooks/servicios_criticos.yml --limit nginx01
+ansible-playbook -i /ruta/hosts.yml playbooks/servicios_criticos.yml -e servicios_criticos_ip=192.0.2.11
 python3 -B -m unittest discover -s tests -v
 ```
 
-Usa el resultado de un host de laboratorio para comprobar un servicio activo,
-otro deshabilitado para arranque y una escucha en un puerto no predeterminado.
+Reemplaza la IP de ejemplo por la de un host real. Comprueba que el reporte
+solo incluya ese servidor y prueba también una IP no registrada y una IP
+duplicada, que deben rechazarse antes de la consulta remota. Revisa el
+resultado de un servicio activo, otro deshabilitado para arranque y una
+escucha en un puerto no predeterminado.

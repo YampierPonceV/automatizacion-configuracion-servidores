@@ -20,6 +20,7 @@
 - name: Preparar el reporte del servidor
   ansible.builtin.set_fact:
     _sc_informe:
+      ip: "{{ _sc_objetivo_local.ip }}"
       hostname: "{{ ansible_facts['hostname'] }}"
       servicios: "{{ _sc_consulta.stdout | from_json }}"
 
