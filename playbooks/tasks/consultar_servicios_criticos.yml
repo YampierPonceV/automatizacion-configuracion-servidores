@@ -1,0 +1,35 @@
+---
+- name: Leer el estado de las unidades y sus puertos locales
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_facts['python']['executable'] }}"
+      - "-B"
+      - "-c"
+      - "{{ lookup('ansible.builtin.file', playbook_dir ~ '/files/servicios_criticos.py') }}"
+    expand_argument_vars: false
+    stdin: "{{ {'familia': ansible_facts['os_family'], 'catalogo': _sc_catalogo} | to_json }}"
+  vars:
+    _sc_catalogo: >-
+      {{ _sc_grupos | map('extract', servicios_criticos_por_grupo) | list }}
+  become: "{{ servicios_criticos_usar_sudo | default(false) | bool }}"
+  register: _sc_consulta
+  changed_when: false
+  check_mode: false
+  timeout: 90
+
+- name: Preparar el reporte del servidor
+  ansible.builtin.set_fact:
+    _sc_informe:
+      hostname: "{{ ansible_facts['hostname'] }}"
+      servicios: "{{ _sc_consulta.stdout | from_json }}"
+
+- name: Mostrar el reporte
+  ansible.builtin.debug:
+    var: _sc_informe
+
+- name: Publicar los reportes por host en los artefactos de AWX
+  ansible.builtin.set_stats:
+    data:
+      servicios_criticos: "{{ {inventory_hostname: _sc_informe} }}"
+    per_host: false
+    aggregate: true

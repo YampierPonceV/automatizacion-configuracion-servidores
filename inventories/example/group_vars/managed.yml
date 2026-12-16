@@ -4,6 +4,24 @@ base_timezone: Etc/UTC
 base_packages_extra: []
 base_groups: []
 base_users: []
+# Consultado solo por playbooks/servicios_criticos.yml. Ajusta el nombre exacto
+# de las unidades cuando difiera del instalado por los roles.
+servicios_criticos_por_grupo:
+  nginx:
+    - servicio: Nginx
+      unidad: nginx.service
+  postgresql:
+    - servicio: PostgreSQL
+      unidad: postgresql.service
+      detectar_clusters_debian: true
+  jboss:
+    - servicio: JBoss EAP
+      unidad: jboss-eap.service
+  weblogic:
+    - servicio: WebLogic
+      unidad: weblogic.service
+# Opcional: habilita solo si la cuenta de consulta tiene sudo autorizado.
+servicios_criticos_usar_sudo: false
 # Ejemplo:
 # base_groups:
 #   - operadores

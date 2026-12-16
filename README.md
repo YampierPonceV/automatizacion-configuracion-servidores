@@ -76,6 +76,12 @@ versión y los servicios en ejecución.
 Es de solo lectura e independiente de `site.yml`. Consulta la
 [guía de configuración y errores para AWX](docs/diagnostico-awx.md).
 
+`playbooks/servicios_criticos.yml` es un diagnóstico independiente para Linux.
+Consulta Nginx, PostgreSQL, JBoss EAP y WebLogic según el inventario y reporta
+su estado actual, configuración de arranque y puertos en escucha que se
+pueden atribuir a cada unidad. Consulta la
+[guía de servicios críticos en AWX](docs/servicios-criticos-awx.md).
+
 ## Configuración por servicio
 
 ### Nginx y Apache

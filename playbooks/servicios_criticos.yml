@@ -1,0 +1,23 @@
+---
+- name: Consultar servicios críticos de Linux
+  hosts: "nginx:postgresql:jboss:weblogic"
+  gather_facts: true
+  vars:
+    _sc_grupos: "{{ group_names | intersect(['nginx', 'postgresql', 'jboss', 'weblogic']) | sort }}"
+  pre_tasks:
+    - name: Verificar plataforma
+      ansible.builtin.import_tasks: tasks/validate_platform.yml
+
+    - name: Comprobar el catálogo de servicios críticos del inventario
+      ansible.builtin.assert:
+        that:
+          - servicios_criticos_por_grupo is defined
+          - servicios_criticos_por_grupo is mapping
+          - _sc_grupos | difference(servicios_criticos_por_grupo.keys()) | length == 0
+        fail_msg: >-
+          Define servicios_criticos_por_grupo para los grupos {{ _sc_grupos | join(', ') }}
+          según inventories/example/group_vars/managed.yml.
+
+  tasks:
+    - name: Consultar los servicios y publicar el resultado
+      ansible.builtin.import_tasks: tasks/consultar_servicios_criticos.yml
